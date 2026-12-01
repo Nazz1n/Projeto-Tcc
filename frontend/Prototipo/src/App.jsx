@@ -1495,7 +1495,7 @@ function PublicFormPage() {
 
   return (
     <main className="public-form-page">
-      <header className="public-form-header"><Link className="brand-lockup" to="/"><img className="brand-logo" src={cccLogo} alt="CCC — Central de Cargas e Contratação" /></Link><span className="secure-label">● Link seguro</span></header>
+      <header className="public-form-header"><div className="brand-lockup"><img className="brand-logo" src={cccLogo} alt="CCC — Central de Cargas e Contratação" /></div><span className="secure-label">● Link seguro</span></header>
       <section className="public-form-card">
         {loading ? <Loading label="Validando seu link…" /> : error && !form ? <><Notice kind="error">{error}</Notice><p className="muted">Peça ao atendente um novo link de acesso caso ele tenha expirado ou já tenha sido utilizado.</p></> : submitted ? (
           <div className="form-success"><span className="success-check">✓</span><span className="eyebrow">Cadastro enviado</span><h1>Obrigado, recebemos seus dados.</h1><p>A equipe vai analisar as informações e entrar em contato para continuar o atendimento.</p></div>
