@@ -262,6 +262,17 @@ public class SolicitacaoService
         if (!RegrasStatus.TransicaoManualPermitida(solicitacao.Status, novoStatus, out var motivo))
             throw new ArgumentException(motivo ?? "Transição de status não permitida.");
 
+        if (novoStatus == StatusSolicitacao.Contratado && solicitacao.Carga == null)
+            throw new ArgumentException(
+                "Vincule uma carga disponível à solicitação antes de contratar.");
+
+        if (novoStatus == StatusSolicitacao.Contratado &&
+            solicitacao.Carga!.Status != StatusCarga.Disponivel)
+        {
+            throw new ArgumentException(
+                "A carga vinculada não está mais disponível. Selecione outra carga disponível.");
+        }
+
         if (novoStatus == StatusSolicitacao.Contratado &&
             !RegrasStatus.ContratacaoPermitida(
                 await _regras.AvaliarAsync(solicitacao),
@@ -269,13 +280,6 @@ public class SolicitacaoService
         {
             throw new ArgumentException(
                 motivoContratacao ?? "Não é possível contratar enquanto houver pendências.");
-        }
-
-        if (novoStatus == StatusSolicitacao.Contratado &&
-            solicitacao.Carga != null &&
-            solicitacao.Carga.Status != StatusCarga.Disponivel)
-        {
-            throw new ArgumentException("A carga vinculada não está mais disponível.");
         }
 
         await using var transaction = await _context.Database.BeginTransactionAsync();
@@ -357,6 +361,14 @@ public class SolicitacaoService
     {
         var solicitacao = await _regras.CarregarAsync(solicitacaoId)
             ?? throw new KeyNotFoundException("Solicitação não encontrada.");
+
+        if (solicitacao.Status != StatusSolicitacao.EmAnalise)
+            throw new ArgumentException(
+                "A carga só pode ser vinculada quando a solicitação estiver Em análise.");
+
+        if (solicitacao.AtendenteId != atendenteId)
+            throw new ArgumentException(
+                "Apenas o atendente responsável pode vincular a carga.");
 
         if (StatusSolicitacao.EhFinal(solicitacao.Status))
             throw new ArgumentException("A solicitação já foi finalizada e não pode mais ser alterada.");
@@ -468,7 +480,8 @@ public class SolicitacaoService
                 Situacao = d.Estado.ToString(),
                 DocumentoId = d.DocumentoId,
                 NomeOriginal = d.NomeOriginal,
-                DataEnvio = d.DataEnvio
+                DataEnvio = d.DataEnvio,
+                Reutilizado = d.Reutilizado
             }).ToList()
         };
 

@@ -212,6 +212,13 @@ public class FormularioService
 
         var tipo = (dto.Tipo ?? string.Empty).Trim().ToLowerInvariant();
         int? veiculoId = null;
+        var avaliacao = await _regras.AvaliarAsync(solicitacao);
+        var documentoAtual = avaliacao.Documentos
+            .FirstOrDefault(d => d.Chave.Equals(tipo, StringComparison.OrdinalIgnoreCase));
+
+        if (documentoAtual?.Estado == EstadoDocumento.Validado)
+            throw new InvalidOperationException(
+                "Este documento já foi validado e não pode ser substituído.");
 
         if (CatalogoFormulario.DocumentoDoVeiculo(tipo))
         {
@@ -245,7 +252,9 @@ public class FormularioService
         var avaliacao = await _regras.AvaliarAsync(solicitacao);
 
         var documentosPendentes = avaliacao.Documentos
-            .Where(d => d.Obrigatorio && d.Estado == EstadoDocumento.Ausente)
+            .Where(d => d.Obrigatorio &&
+                (d.Estado == EstadoDocumento.Ausente ||
+                 d.Estado == EstadoDocumento.Reprovado))
             .Select(d => d.Chave)
             .ToList();
 
@@ -335,6 +344,7 @@ public class FormularioService
                     Estado = d.Estado.ToString(),
                     NomeOriginal = d.NomeOriginal,
                     DataEnvio = d.DataEnvio,
+                    Reutilizado = d.Reutilizado,
                     DoVeiculo = CatalogoFormulario.DocumentoDoVeiculo(d.Chave)
                 })
                 .ToList(),

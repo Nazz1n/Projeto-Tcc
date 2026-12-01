@@ -222,12 +222,33 @@ public class DocumentoService
         DocumentoValidacaoDto dto,
         int atendenteId)
     {
+        if (!dto.SolicitacaoId.HasValue)
+            throw new ArgumentException("Informe a solicitação que está sendo analisada.");
+
+        var solicitacao = await _context.Solicitacoes
+            .FirstOrDefaultAsync(s => s.SolicitacaoId == dto.SolicitacaoId.Value);
+
+        if (solicitacao == null)
+            throw new KeyNotFoundException("Solicitação não encontrada.");
+
+        if (solicitacao.Status != StatusSolicitacao.EmAnalise)
+            throw new ArgumentException(
+                "Documentos só podem ser validados após assumir o atendimento e mover a solicitação para Em análise.");
+
+        if (solicitacao.AtendenteId != atendenteId)
+            throw new ArgumentException(
+                "Apenas o atendente responsável pela solicitação pode validar os documentos.");
+
         var documento = await _context.Documentos
             .FirstOrDefaultAsync(d => d.DocumentoId == id);
 
         if (documento == null)
             throw new KeyNotFoundException(
                 "Documento não encontrado.");
+
+        if (documento.MotoristaId != solicitacao.MotoristaId)
+            throw new ArgumentException(
+                "O documento não pertence ao motorista desta solicitação.");
 
         var novoStatus = StatusDocumento.Normalizar(dto.StatusValidacao);
 
