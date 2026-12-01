@@ -362,6 +362,14 @@ public class SolicitacaoService
         var solicitacao = await _regras.CarregarAsync(solicitacaoId)
             ?? throw new KeyNotFoundException("Solicitação não encontrada.");
 
+        if (solicitacao.Status != StatusSolicitacao.EmAnalise)
+            throw new ArgumentException(
+                "A carga só pode ser vinculada quando a solicitação estiver Em análise.");
+
+        if (solicitacao.AtendenteId != atendenteId)
+            throw new ArgumentException(
+                "Apenas o atendente responsável pode vincular a carga.");
+
         if (StatusSolicitacao.EhFinal(solicitacao.Status))
             throw new ArgumentException("A solicitação já foi finalizada e não pode mais ser alterada.");
 

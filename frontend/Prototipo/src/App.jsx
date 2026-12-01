@@ -3,6 +3,7 @@ import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams, use
 import { HubConnectionBuilder } from '@microsoft/signalr';
 import { api, clearToken, download, getToken, saveToken } from './api';
 import cccLogo from './assets/ccc-logo.png';
+import HeaderTruckAnimation from './HeaderTruckAnimation';
 
 const STATUS_LABELS = {
   NovoContato: 'Novo contato',
@@ -721,25 +722,8 @@ function RequestDetails({ id, currentUserId, onClose, onUpdated, onContracted })
     setBusy(true);
     setError('');
     try {
-      await api(`/Documentos/${documentId}/validacao`, { method: 'PATCH', body: JSON.stringify({ statusValidacao: status }) });
+      await api(`/Documentos/${documentId}/validacao`, { method: 'PATCH', body: JSON.stringify({ statusValidacao: status, solicitacaoId: id }) });
       setDetail(await api(`/Solicitacoes/${id}`));
-    } catch (requestError) {
-      setError(requestError.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function assumeAttendance() {
-    if (!currentUserId) return;
-    setBusy(true);
-    setError('');
-    try {
-      await api(`/Solicitacoes/${id}/atendente`, {
-        method: 'PATCH',
-        body: JSON.stringify({ atendenteId: currentUserId }),
-      });
-      onUpdated();
     } catch (requestError) {
       setError(requestError.message);
     } finally {
@@ -755,6 +739,7 @@ function RequestDetails({ id, currentUserId, onClose, onUpdated, onContracted })
         method: 'PATCH',
         body: JSON.stringify({ cargaId: selectedLoadId ? Number(selectedLoadId) : null }),
       });
+      setDetail(await api(`/Solicitacoes/${id}`));
       onUpdated();
     } catch (requestError) {
       setError(requestError.message);
@@ -801,6 +786,8 @@ function RequestDetails({ id, currentUserId, onClose, onUpdated, onContracted })
   const cannotHire = pendingRequiredFields.length > 0 ||
     pendingRequiredDocuments.length > 0 ||
     !linkedLoadIsAvailable;
+  const isEmAnalise = detail?.status === 'EmAnalise';
+  const isAssumedByCurrentUser = isEmAnalise && detail?.atendenteId === currentUserId;
 
   return (
     <Modal title="Detalhes da solicitação" onClose={onClose} wide>
@@ -821,10 +808,10 @@ function RequestDetails({ id, currentUserId, onClose, onUpdated, onContracted })
             <div className="detail-item"><span>Atendente responsável</span><strong>{assignedAttendant?.nome || (detail.atendenteId ? `Atendente #${detail.atendenteId}` : 'Não atribuído')}</strong></div>
           </div>
           <div className="association-row">
-            <label className="field"><span>Vincular uma carga *</span><select aria-required="true" disabled={['Contratado', 'Encerrado'].includes(detail.status)} value={selectedLoadId} onChange={(event) => setSelectedLoadId(event.target.value)}><option value="">Selecione uma carga disponível</option>{availableLoads.map((load) => <option key={load.cargaId} value={load.cargaId}>{load.origem} → {load.destino}{load.capacidadeMinimaToneladas ? ` · mín. ${load.capacidadeMinimaToneladas} t` : ''}{load.status !== 'Disponivel' ? ' · indisponível' : ''}</option>)}</select></label>
-            <button className="button subtle" disabled={busy || ['Contratado', 'Encerrado'].includes(detail.status) || selectedLoadId === (detail.cargaId?.toString() || '')} onClick={saveLoad}>{busy ? 'Salvando…' : 'Salvar carga'}</button>
+            <label className="field"><span>Vincular uma carga *</span><select aria-required="true" disabled={!isEmAnalise || detail.atendenteId !== currentUserId} value={selectedLoadId} onChange={(event) => setSelectedLoadId(event.target.value)}><option value="">Selecione uma carga disponível</option>{availableLoads.map((load) => <option key={load.cargaId} value={load.cargaId}>{load.origem} → {load.destino}{load.capacidadeMinimaToneladas ? ` · mín. ${load.capacidadeMinimaToneladas} t` : ''}{load.status !== 'Disponivel' ? ' · indisponível' : ''}</option>)}</select></label>
+            <button className="button subtle" disabled={busy || !isEmAnalise || detail.atendenteId !== currentUserId || selectedLoadId === (detail.cargaId?.toString() || '')} onClick={saveLoad}>{busy ? 'Salvando…' : 'Salvar carga'}</button>
           </div>
-          {!linkedLoadIsAvailable && !['Contratado', 'Encerrado'].includes(detail.status) && <Notice kind="warning">
+          {isEmAnalise && !linkedLoadIsAvailable && <Notice kind="warning">
             Para contratar, selecione uma carga com status Disponível e clique em “Salvar carga”.
           </Notice>}
           {detail.camposPendentes?.length > 0 && <Notice kind="warning">Campos pendentes: {detail.camposPendentes.join(', ')}</Notice>}
@@ -835,7 +822,7 @@ function RequestDetails({ id, currentUserId, onClose, onUpdated, onContracted })
                 <div><strong>{doc.rotulo}</strong><small>{doc.reutilizado ? `Reaproveitado de outro formulário: ${doc.nomeOriginal}` : doc.nomeOriginal || (doc.obrigatorio ? 'Obrigatório · ainda não enviado' : 'Opcional · ainda não enviado')}</small></div>
                 <div className="document-actions">
                   <span className={`status-pill ${statusClass(doc.situacao)}`}>{doc.situacao || 'Ausente'}</span>
-                  {doc.documentoId && doc.situacao === 'AguardandoValidacao' && <>
+                  {isEmAnalise && detail.atendenteId === currentUserId && doc.documentoId && doc.situacao === 'AguardandoValidacao' && <>
                     <button className="button mini success" disabled={busy} onClick={() => validateDocument(doc.documentoId, 'Validado')}>Validar</button>
                     <button className="button mini danger" disabled={busy} onClick={() => validateDocument(doc.documentoId, 'Reprovado')}>Reprovar</button>
                   </>}
@@ -844,7 +831,7 @@ function RequestDetails({ id, currentUserId, onClose, onUpdated, onContracted })
               </div>
             ))}
           </section>
-          {!['Contratado', 'Encerrado'].includes(detail.status) && <section className="replacement-link-panel">
+          {isAssumedByCurrentUser && !['Contratado', 'Encerrado'].includes(detail.status) && <section className="replacement-link-panel">
             <p>Precisa enviar uma foto ou arquivo mais recente? Gere um novo link para esta solicitação e peça ao motorista para escolher o novo documento no formulário.</p>
             <button type="button" className="button subtle small" disabled={busy} onClick={generateReplacementLink}>
               {busy ? 'Gerando link…' : 'Gerar link para atualizar documentos'}
@@ -861,8 +848,7 @@ function RequestDetails({ id, currentUserId, onClose, onUpdated, onContracted })
           <div className="modal-actions spread">
             <span className="muted small-text">Aberta em {formatDate(detail.dataCriacao)}</span>
             <div className="button-row">
-              {currentUserId && detail.atendenteId !== currentUserId && <button className="button subtle" disabled={busy} onClick={assumeAttendance}>{busy ? 'Atribuindo…' : 'Assumir atendimento'}</button>}
-              {STATUS_OPTIONS.filter(([value]) => value !== detail.status).map(([value, label]) => <button key={value} className={`button ${value === 'Encerrado' ? 'subtle' : 'primary'}`} disabled={busy || (value === 'Contratado' && cannotHire)} onClick={() => changeStatus(value)}>{busy ? 'Salvando…' : label}</button>)}
+              {allowedStatusOptions(detail.status).map(([value, label]) => <button key={value} className={`button ${value === 'Encerrado' ? 'subtle' : 'primary'}`} disabled={busy || (value === 'Contratado' && cannotHire)} title={value === 'EmAnalise' ? 'Assumir atendimento e mover para Em análise' : undefined} onClick={() => changeStatus(value)}>{busy ? 'Salvando…' : value === 'EmAnalise' ? 'Assumir atendimento · Em análise' : label}</button>)}
             </div>
           </div>
         </>
@@ -1455,6 +1441,31 @@ function PublicFormPage() {
   const [notice, setNotice] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [step, setStep] = useState(0);
+  const [showProposal, setShowProposal] = useState(false);
+  const [thinking, setThinking] = useState(false);
+
+  useEffect(() => {
+    if (!form || submitted || saving) {
+      setThinking(false);
+      return undefined;
+    }
+
+    let timer;
+    const resetThinking = () => {
+      setThinking(false);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setThinking(true), 12000);
+    };
+
+    resetThinking();
+    window.addEventListener('pointerdown', resetThinking);
+    window.addEventListener('keydown', resetThinking);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pointerdown', resetThinking);
+      window.removeEventListener('keydown', resetThinking);
+    };
+  }, [form, step, submitted, saving]);
 
   useEffect(() => {
     if (!token) {
@@ -1480,10 +1491,15 @@ function PublicFormPage() {
 
   const fields = form?.campos || [];
   const required = (key) => fields.find((field) => field.chave === key)?.obrigatorio;
+  const documentosReprovadosPendentes = (form?.documentos || [])
+    .filter((doc) => doc.estado === 'Reprovado' && !files[doc.chave]);
   const fieldLabel = (key, fallback) => fields.find((field) => field.chave === key)?.rotulo || fallback;
   const setValue = (key, value) => setValues((current) => ({ ...current, [key]: value }));
   const advanceStep = (event) => {
-    if (event.currentTarget.form.reportValidity()) setStep((current) => Math.min(current + 1, 2));
+    if (event.currentTarget.form.reportValidity()) {
+      setThinking(false);
+      setStep((current) => Math.min(current + 1, 2));
+    }
   };
 
   async function saveData() {
@@ -1545,7 +1561,11 @@ function PublicFormPage() {
 
   return (
     <main className="public-form-page">
-      <header className="public-form-header"><Link className="brand-lockup" to="/"><img className="brand-logo" src={cccLogo} alt="CCC — Central de Cargas e Contratação" /></Link><span className="secure-label">● Link seguro</span></header>
+      <header className="public-form-header">
+        <button type="button" className="public-form-logo-button" onClick={() => setShowProposal(true)} aria-label="Conheça a Central de Cargas e Contratação"><img className="brand-logo" src={cccLogo} alt="CCC — Central de Cargas e Contratação" /></button>
+        {form && <HeaderTruckAnimation currentStep={step + 1} isThinking={thinking && !submitted} isSubmitting={saving} isSuccess={submitted} debugGrid={false} />}
+        <span className="secure-label"><span className="secure-indicator" aria-hidden="true">✓</span>Link seguro</span>
+      </header>
       <section className="public-form-card">
         {loading ? <Loading label="Validando seu link…" /> : error && !form ? <><Notice kind="error">{error}</Notice><p className="muted">Peça ao atendente um novo link de acesso caso ele tenha expirado ou já tenha sido utilizado.</p></> : submitted ? (
           <div className="form-success"><span className="success-check">✓</span><span className="eyebrow">Cadastro enviado</span><h1>Obrigado, recebemos seus dados.</h1><p>A equipe vai analisar as informações e entrar em contato para continuar o atendimento.</p></div>
@@ -1587,15 +1607,16 @@ function PublicFormPage() {
                         className="upload-file-input"
                         type="file"
                         accept=".pdf,image/jpeg,image/png"
+                        disabled={doc.estado === 'Validado'}
                         onChange={(event) => {
                           const file = event.currentTarget.files?.[0] || null;
                           setFiles((current) => ({ ...current, [doc.chave]: file }));
                           event.currentTarget.value = '';
                         }}
                       />
-                      <span className={`upload-state ${doc.estado === 'Validado' ? 'uploaded' : ''}`}>{doc.estado === 'Validado' ? '✓' : '↑'}</span>
-                      <span className="upload-copy"><strong>{doc.rotulo}{doc.obrigatorio && <em>Obrigatório</em>}</strong><small>{selectedFile ? `Novo arquivo selecionado: ${selectedFile.name}` : doc.reutilizado ? `Arquivo de outro formulário: ${doc.nomeOriginal}. Se necessário, selecione uma nova versão.` : doc.nomeOriginal || uploadStatus(doc.estado)}</small></span>
-                      <label htmlFor={inputId} className="button subtle small upload-file-button">{selectedFile ? 'Trocar arquivo' : doc.nomeOriginal ? 'Substituir arquivo' : 'Escolher arquivo'}</label>
+                      <span className={`upload-state ${doc.estado === 'Validado' ? 'uploaded' : ''} ${doc.estado === 'Reprovado' ? 'rejected' : ''}`}>{doc.estado === 'Validado' ? '✓' : doc.estado === 'Reprovado' ? '!' : '↑'}</span>
+                      <span className="upload-copy"><strong>{doc.rotulo}{doc.obrigatorio && <em>Obrigatório</em>}</strong><small>{selectedFile ? `Novo arquivo selecionado: ${selectedFile.name}` : doc.estado === 'Validado' ? `Documento validado e bloqueado para substituição: ${doc.nomeOriginal || 'arquivo aprovado.'}` : doc.estado === 'Reprovado' ? `Documento reprovado. Substituição obrigatória: ${doc.nomeOriginal || 'envie uma nova versão.'}` : doc.reutilizado ? `Arquivo de outro formulário: ${doc.nomeOriginal}. Se necessário, selecione uma nova versão.` : doc.nomeOriginal || uploadStatus(doc.estado)}</small></span>
+                      {doc.estado !== 'Validado' && <label htmlFor={inputId} className="button subtle small upload-file-button">{selectedFile ? 'Trocar arquivo' : doc.nomeOriginal ? 'Substituir arquivo' : 'Escolher arquivo'}</label>}
                     </div>;
                   })}
                   {!form.documentos.length && <p className="muted">Não há documentos ativos configurados.</p>}
@@ -1606,7 +1627,7 @@ function PublicFormPage() {
                 <p>🔒 Seus dados são usados somente para a análise desta solicitação.</p>
                 <div className="form-step-actions">
                   {step > 0 && <button type="button" className="button subtle" onClick={() => setStep((current) => current - 1)}>← Voltar</button>}
-                  {step < 2 ? <button type="button" className="button primary" onClick={advanceStep}>Continuar →</button> : <button className="button primary" disabled={saving}>{saving ? 'Enviando seus dados…' : 'Enviar cadastro →'}</button>}
+                  {step < 2 ? <button type="button" className="button primary" onClick={advanceStep}>Continuar →</button> : <button className="button primary" disabled={saving || documentosReprovadosPendentes.length > 0}>{saving ? 'Enviando seus dados…' : 'Enviar cadastro →'}</button>}
                 </div>
               </div>
             </form>
@@ -1614,6 +1635,16 @@ function PublicFormPage() {
         )}
       </section>
       <footer className="public-footer">CCC · Central de Carga e Contratação</footer>
+      {showProposal && <Modal title="Conheça a CCC" onClose={() => setShowProposal(false)}>
+        <div className="stack-form">
+          <p>Você está preenchendo um cadastro para uma solicitação de atendimento. A CCC aproxima caminhoneiros de oportunidades de frete e organiza o contato com a equipe responsável, do primeiro cadastro à contratação.</p>
+          <p>Ao continuar, você sairá deste formulário e será levado à página inicial de acesso da plataforma.</p>
+          <div className="modal-actions">
+            <button type="button" className="button subtle" onClick={() => setShowProposal(false)}>Continuar preenchendo</button>
+            <Link className="button primary" to="/login">Ir para a página inicial</Link>
+          </div>
+        </div>
+      </Modal>}
     </main>
   );
 }
