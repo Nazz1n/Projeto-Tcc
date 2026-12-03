@@ -212,6 +212,14 @@ public class FormularioService
 
         var tipo = (dto.Tipo ?? string.Empty).Trim().ToLowerInvariant();
         int? veiculoId = null;
+        var avaliacao = await _regras.AvaliarAsync(solicitacao);
+        var documentoAtual = avaliacao.Documentos
+            .FirstOrDefault(d => d.Chave.Equals(tipo, StringComparison.OrdinalIgnoreCase));
+
+        if (documentoAtual?.Estado == EstadoDocumento.Validado)
+            throw new InvalidOperationException(
+                "Este documento já foi validado e não pode ser substituído.");
+
         if (CatalogoFormulario.DocumentoDoVeiculo(tipo))
         {
             if (!solicitacao.VeiculoId.HasValue)

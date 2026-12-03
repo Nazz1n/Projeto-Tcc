@@ -231,11 +231,13 @@ public class DocumentoService
         if (solicitacao == null)
             throw new KeyNotFoundException("Solicitação não encontrada.");
 
-        // RF06/RF14: a validação acontece durante a análise, em qualquer
-        // status aberto; solicitações finalizadas não podem ser alteradas.
-        if (StatusSolicitacao.EhFinal(solicitacao.Status))
+        if (solicitacao.Status != StatusSolicitacao.EmAnalise)
             throw new ArgumentException(
-                "A solicitação já foi finalizada e não pode mais ser alterada.");
+                "Documentos só podem ser validados após assumir o atendimento e mover a solicitação para Em análise.");
+
+        if (solicitacao.AtendenteId != atendenteId)
+            throw new ArgumentException(
+                "Apenas o atendente responsável pela solicitação pode validar os documentos.");
 
         var documento = await _context.Documentos
             .FirstOrDefaultAsync(d => d.DocumentoId == id);

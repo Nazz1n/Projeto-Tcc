@@ -781,15 +781,13 @@ function RequestDetails({ id, currentUserId, onClose, onUpdated, onContracted })
     (doc) => doc.obrigatorio && doc.situacao !== 'Validado',
   ) || [];
   const pendingRequiredFields = detail?.camposPendentes || [];
-  // A carga é opcional (RF15); se houver uma vinculada, ela precisa estar disponível para contratar (RF14).
-  const linkedLoadUnavailable = detail?.cargaId != null &&
-    !loads.some((load) => load.cargaId === detail.cargaId && load.status === 'Disponivel');
+  const linkedLoadIsAvailable = detail?.cargaId != null &&
+    loads.some((load) => load.cargaId === detail.cargaId && load.status === 'Disponivel');
   const cannotHire = pendingRequiredFields.length > 0 ||
     pendingRequiredDocuments.length > 0 ||
-    linkedLoadUnavailable;
-  const isFinal = ['Contratado', 'Encerrado'].includes(detail?.status);
-  // Novo link para o motorista reenviar documentos depois que o formulário já foi enviado (RF02).
-  const canSendNewLink = ['ComPendencias', 'ProntoParaAnalise', 'EmAnalise'].includes(detail?.status);
+    !linkedLoadIsAvailable;
+  const isEmAnalise = detail?.status === 'EmAnalise';
+  const isAssumedByCurrentUser = isEmAnalise && detail?.atendenteId === currentUserId;
 
   return (
     <Modal title="Detalhes da solicitação" onClose={onClose} wide>
@@ -810,11 +808,11 @@ function RequestDetails({ id, currentUserId, onClose, onUpdated, onContracted })
             <div className="detail-item"><span>Atendente responsável</span><strong>{assignedAttendant?.nome || (detail.atendenteId ? `Atendente #${detail.atendenteId}` : 'Não atribuído')}</strong></div>
           </div>
           <div className="association-row">
-            <label className="field"><span>Vincular uma carga</span><select disabled={isFinal} value={selectedLoadId} onChange={(event) => setSelectedLoadId(event.target.value)}><option value="">Sem carga vinculada</option>{availableLoads.map((load) => <option key={load.cargaId} value={load.cargaId}>{load.origem} → {load.destino}{load.capacidadeMinimaToneladas ? ` · mín. ${load.capacidadeMinimaToneladas} t` : ''}{load.status !== 'Disponivel' ? ' · indisponível' : ''}</option>)}</select></label>
-            <button className="button subtle" disabled={busy || isFinal || selectedLoadId === (detail.cargaId?.toString() || '')} onClick={saveLoad}>{busy ? 'Salvando…' : 'Salvar carga'}</button>
+            <label className="field"><span>Vincular uma carga *</span><select aria-required="true" disabled={!isEmAnalise || detail.atendenteId !== currentUserId} value={selectedLoadId} onChange={(event) => setSelectedLoadId(event.target.value)}><option value="">Selecione uma carga disponível</option>{availableLoads.map((load) => <option key={load.cargaId} value={load.cargaId}>{load.origem} → {load.destino}{load.capacidadeMinimaToneladas ? ` · mín. ${load.capacidadeMinimaToneladas} t` : ''}{load.status !== 'Disponivel' ? ' · indisponível' : ''}</option>)}</select></label>
+            <button className="button subtle" disabled={busy || !isEmAnalise || detail.atendenteId !== currentUserId || selectedLoadId === (detail.cargaId?.toString() || '')} onClick={saveLoad}>{busy ? 'Salvando…' : 'Salvar carga'}</button>
           </div>
-          {!isFinal && linkedLoadUnavailable && <Notice kind="warning">
-            A carga vinculada não está mais disponível. Para contratar, selecione outra carga disponível ou remova o vínculo e clique em “Salvar carga”.
+          {isEmAnalise && !linkedLoadIsAvailable && <Notice kind="warning">
+            Para contratar, selecione uma carga com status Disponível e clique em “Salvar carga”.
           </Notice>}
           {detail.camposPendentes?.length > 0 && <Notice kind="warning">Campos pendentes: {detail.camposPendentes.join(', ')}</Notice>}
           <section className="documents-panel">
@@ -824,7 +822,7 @@ function RequestDetails({ id, currentUserId, onClose, onUpdated, onContracted })
                 <div><strong>{doc.rotulo}</strong><small>{doc.reutilizado ? `Reaproveitado de outro formulário: ${doc.nomeOriginal}` : doc.nomeOriginal || (doc.obrigatorio ? 'Obrigatório · ainda não enviado' : 'Opcional · ainda não enviado')}</small></div>
                 <div className="document-actions">
                   <span className={`status-pill ${statusClass(doc.situacao)}`}>{doc.situacao || 'Ausente'}</span>
-                  {!isFinal && doc.documentoId && doc.situacao === 'AguardandoValidacao' && <>
+                  {isEmAnalise && detail.atendenteId === currentUserId && doc.documentoId && doc.situacao === 'AguardandoValidacao' && <>
                     <button className="button mini success" disabled={busy} onClick={() => validateDocument(doc.documentoId, 'Validado')}>Validar</button>
                     <button className="button mini danger" disabled={busy} onClick={() => validateDocument(doc.documentoId, 'Reprovado')}>Reprovar</button>
                   </>}
@@ -833,7 +831,7 @@ function RequestDetails({ id, currentUserId, onClose, onUpdated, onContracted })
               </div>
             ))}
           </section>
-          {canSendNewLink && <section className="replacement-link-panel">
+          {isAssumedByCurrentUser && !['Contratado', 'Encerrado'].includes(detail.status) && <section className="replacement-link-panel">
             <p>Precisa enviar uma foto ou arquivo mais recente? Gere um novo link para esta solicitação e peça ao motorista para escolher o novo documento no formulário.</p>
             <button type="button" className="button subtle small" disabled={busy} onClick={generateReplacementLink}>
               {busy ? 'Gerando link…' : 'Gerar link para atualizar documentos'}
@@ -1609,6 +1607,7 @@ function PublicFormPage() {
                         className="upload-file-input"
                         type="file"
                         accept=".pdf,image/jpeg,image/png"
+                        disabled={doc.estado === 'Validado'}
                         onChange={(event) => {
                           const file = event.currentTarget.files?.[0] || null;
                           setFiles((current) => ({ ...current, [doc.chave]: file }));
@@ -1616,8 +1615,8 @@ function PublicFormPage() {
                         }}
                       />
                       <span className={`upload-state ${doc.estado === 'Validado' ? 'uploaded' : ''} ${doc.estado === 'Reprovado' ? 'rejected' : ''}`}>{doc.estado === 'Validado' ? '✓' : doc.estado === 'Reprovado' ? '!' : '↑'}</span>
-                      <span className="upload-copy"><strong>{doc.rotulo}{doc.obrigatorio && <em>Obrigatório</em>}</strong><small>{selectedFile ? `Novo arquivo selecionado: ${selectedFile.name}` : doc.estado === 'Validado' ? `Documento validado: ${doc.nomeOriginal || 'arquivo aprovado'}. Um novo arquivo passará por nova validação.` : doc.estado === 'Reprovado' ? `Documento reprovado. Substituição obrigatória: ${doc.nomeOriginal || 'envie uma nova versão.'}` : doc.reutilizado ? `Arquivo de outro formulário: ${doc.nomeOriginal}. Se necessário, selecione uma nova versão.` : doc.nomeOriginal || uploadStatus(doc.estado)}</small></span>
-                      <label htmlFor={inputId} className="button subtle small upload-file-button">{selectedFile ? 'Trocar arquivo' : doc.nomeOriginal ? 'Substituir arquivo' : 'Escolher arquivo'}</label>
+                      <span className="upload-copy"><strong>{doc.rotulo}{doc.obrigatorio && <em>Obrigatório</em>}</strong><small>{selectedFile ? `Novo arquivo selecionado: ${selectedFile.name}` : doc.estado === 'Validado' ? `Documento validado e bloqueado para substituição: ${doc.nomeOriginal || 'arquivo aprovado.'}` : doc.estado === 'Reprovado' ? `Documento reprovado. Substituição obrigatória: ${doc.nomeOriginal || 'envie uma nova versão.'}` : doc.reutilizado ? `Arquivo de outro formulário: ${doc.nomeOriginal}. Se necessário, selecione uma nova versão.` : doc.nomeOriginal || uploadStatus(doc.estado)}</small></span>
+                      {doc.estado !== 'Validado' && <label htmlFor={inputId} className="button subtle small upload-file-button">{selectedFile ? 'Trocar arquivo' : doc.nomeOriginal ? 'Substituir arquivo' : 'Escolher arquivo'}</label>}
                     </div>;
                   })}
                   {!form.documentos.length && <p className="muted">Não há documentos ativos configurados.</p>}
@@ -1639,8 +1638,10 @@ function PublicFormPage() {
       {showProposal && <Modal title="Conheça a CCC" onClose={() => setShowProposal(false)}>
         <div className="stack-form">
           <p>Você está preenchendo um cadastro para uma solicitação de atendimento. A CCC aproxima caminhoneiros de oportunidades de frete e organiza o contato com a equipe responsável, do primeiro cadastro à contratação.</p>
+          <p>Ao continuar, você sairá deste formulário e será levado à página inicial de acesso da plataforma.</p>
           <div className="modal-actions">
-            <button type="button" className="button primary" onClick={() => setShowProposal(false)}>Continuar preenchendo</button>
+            <button type="button" className="button subtle" onClick={() => setShowProposal(false)}>Continuar preenchendo</button>
+            <Link className="button primary" to="/login">Ir para a página inicial</Link>
           </div>
         </div>
       </Modal>}
